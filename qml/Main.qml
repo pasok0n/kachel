@@ -253,7 +253,12 @@ ApplicationWindow {
                 const end = Math.max(0, wall.contentHeight - wall.height)
                 const limit = y => Math.max(0, Math.min(end, y))
                 wall.cancelFlick()
-                if (event.pixelDelta.y !== 0) {
+                // Since Qt 6.12, mouse wheels report a few pixels per notch on
+                // Wayland as well. Only touchpads have scroll phases there. On
+                // X11 nothing has phases, but the device type is right.
+                const touchpad = event.phase !== Qt.NoScrollPhase
+                               || event.device.type === PointerDevice.TouchPad
+                if (touchpad && event.pixelDelta.y !== 0) {
                     wheelGlide.stop()
                     wall.contentY = limit(wall.contentY - event.pixelDelta.y)
                     return
