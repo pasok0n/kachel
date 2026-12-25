@@ -38,4 +38,14 @@ packaging/distrobox.sh run arch ~/Pictures
 packaging/distrobox.sh clean
 ```
 
-Deletes the containers and their builds. The installed app stays.
+Deletes the containers and their builds. The downloaded images stay, so building
+again is quicker. To delete those as well:
+
+```bash
+packaging/distrobox.sh clean all
+```
+
+This lists what it will delete and asks first. It only removes images the script
+downloaded itself, and keeps any that another container uses.
+
+The installed app stays in both cases.
