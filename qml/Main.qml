@@ -254,10 +254,12 @@ ApplicationWindow {
                 const limit = y => Math.max(0, Math.min(end, y))
                 wall.cancelFlick()
                 // Since Qt 6.12, mouse wheels report a few pixels per notch on
-                // Wayland as well. Only touchpads have scroll phases there. On
-                // X11 nothing has phases, but the device type is right.
-                const touchpad = event.phase !== Qt.NoScrollPhase
-                               || event.device.type === PointerDevice.TouchPad
+                // Wayland as well, and Plasma's gesture support makes Qt label
+                // every mouse as a touchpad there. Only the scroll phase, which
+                // wheels lack, is reliable. X11 has no phases but correct types.
+                const touchpad = Qt.platform.pluginName === "xcb"
+                               ? event.device.type === PointerDevice.TouchPad
+                               : event.phase !== Qt.NoScrollPhase
                 if (touchpad && event.pixelDelta.y !== 0) {
                     wheelGlide.stop()
                     wall.contentY = limit(wall.contentY - event.pixelDelta.y)
