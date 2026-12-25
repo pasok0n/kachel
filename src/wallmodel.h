@@ -70,6 +70,7 @@ signals:
 
 private:
     void reset();
+    void replaceItems(const QList<int> &newIndexes);
     void relayout();
     void updateVisible();
     void trim();

@@ -65,7 +65,7 @@ void WallModel::setLibrary(MediaLibrary *library)
         m_library->disconnect(this);
     m_library = library;
     if (library) {
-        connect(library, &MediaLibrary::itemsReset, this, &WallModel::reset);
+        connect(library, &MediaLibrary::itemsReplaced, this, &WallModel::replaceItems);
         connect(library, &MediaLibrary::itemsAppended, &m_relayoutTimer, qOverload<>(&QTimer::start));
         connect(library, &MediaLibrary::aspectChanged, &m_relayoutTimer, qOverload<>(&QTimer::start));
     }
@@ -148,6 +148,31 @@ void WallModel::reset()
     m_rects.clear();
     endResetModel();
     relayout();
+}
+
+// Tiles keep showing the same pictures, so nothing flickers and videos go on.
+void WallModel::replaceItems(const QList<int> &newIndexes)
+{
+    for (int row = int(m_slots.size()) - 1; row >= 0; --row) {
+        if (newIndexes.value(m_slots[row], -1) >= 0)
+            continue;
+        beginRemoveRows({}, row, row);
+        m_slots.removeAt(row);
+        endRemoveRows();
+    }
+    // Carry the old positions over, so relayout() can find its anchor.
+    QList<QRectF> rects(m_library->count());
+    for (int i = 0; i < m_rects.size(); ++i) {
+        if (const int to = newIndexes.value(i, -1); to >= 0)
+            rects[to] = m_rects[i];
+    }
+    m_rects = rects;
+    for (int &item : m_slots)
+        item = newIndexes[item];
+
+    relayout();
+    if (!m_slots.isEmpty())
+        emit dataChanged(index(0), index(int(m_slots.size()) - 1));
 }
 
 void WallModel::relayout()

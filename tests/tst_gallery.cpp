@@ -2,6 +2,7 @@
 
 #include "layouts.h"
 #include "medialibrary.h"
+#include "thumbnails.h"
 #include "wallmodel.h"
 
 #include <QAbstractItemModelTester>
@@ -76,6 +77,30 @@ private slots:
         }
     }
 
+    void cacheLimit()
+    {
+        MediaItem item;
+        item.path = "/x";
+        const QDir folder = QFileInfo(Thumbnails::cacheFile(item, 400)).dir();
+        QDir(folder).removeRecursively();
+        QVERIFY(QDir().mkpath(folder.path()));
+        const QDateTime now = QDateTime::currentDateTime();
+        for (int i = 0; i < 20; ++i) {
+            QFile file(folder.filePath(QString::number(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(1000, 'x'));
+            QVERIFY(file.flush());
+            QVERIFY(file.setFileTime(now.addDays(-i), QFileDevice::FileModificationTime));
+        }
+        Thumbnails::pruneCache(20000);
+        QCOMPARE(folder.entryList(QDir::Files).size(), 20);
+        Thumbnails::pruneCache(10000);
+        QCOMPARE(folder.entryList(QDir::Files).size(), 9);
+        for (int i = 0; i < 9; ++i)
+            QVERIFY(folder.exists(QString::number(i)));
+        QDir(folder).removeRecursively();
+    }
+
     void libraryAndWall()
     {
         QTemporaryDir dir;
@@ -134,6 +159,33 @@ private slots:
         QVERIFY(QFile::remove(library.items().first().path));
         library.refresh();
         QTRY_COMPARE(library.count(), count - 1);
+
+        // New files are found without a refresh, but wait until they are wanted.
+        QTRY_VERIFY(!library.isScanning());
+        QTest::qWait(4500); // the test files stop counting as just written
+        wall.setViewportY(1500);
+        QMap<QString, QRectF> before;
+        for (int i = 0; i < library.count(); ++i)
+            before[library.items()[i].path] = wall.tileRect(i);
+        QImage image(40, 30, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(QDir(dir.path()).mkpath("later"));
+        QVERIFY(image.save(dir.filePath("later/a.png")));
+        QVERIFY(image.save(dir.filePath("b.png")));
+        QTRY_COMPARE_WITH_TIMEOUT(library.pendingCount(), 2, 10000);
+        QCOMPARE(library.count(), count - 1);
+        QCOMPARE(wall.property("viewportY").toReal(), 1500);
+        for (int i = 0; i < library.count(); ++i)
+            QCOMPARE(wall.tileRect(i), before[library.items()[i].path]);
+
+        library.setAcceptUpdates(true);
+        QCOMPARE(library.count(), count + 1);
+        QCOMPARE(library.pendingCount(), 0);
+        QVERIFY(library.items()[0].path.endsWith("a.png") || library.items()[0].path.endsWith("b.png"));
+
+        // In a folder that didn't exist at the start.
+        QVERIFY(image.save(dir.filePath("later/c.png")));
+        QTRY_COMPARE_WITH_TIMEOUT(library.count(), count + 2, 10000);
     }
 
 private:

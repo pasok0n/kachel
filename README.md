@@ -6,6 +6,8 @@ including subfolders, as a masonry or justified wall. Newest files come first.
 - GIFs and animated WebPs play in the wall while they are on screen.
 - Videos show a still frame. Click one to play or pause it in the wall, or
   double-click to open it large. Nothing plays until you press play.
+- New files show up by themselves. If you have scrolled down, a message offers to
+  go to the top instead of moving the pictures you are looking at.
 - The toolbar with layout, tile size and video volume slides in when the cursor
   reaches the top edge.
 - If `~/Pictures` doesn't exist, the localized folder (such as `~/Bilder`) is used.
@@ -54,7 +56,7 @@ Prefer not to install the build packages on your system? See
 | Where  | Key                      | Action                              |
 |--------|--------------------------|-------------------------------------|
 | Wall   | Arrows, Page Up/Down, Home/End | Scroll                        |
-| Wall   | F5                       | Look for new files                  |
+| Wall   | F5                       | Check for changes now                |
 | Viewer | Left / Right             | Previous / next                     |
 | Viewer | Space                    | Play or pause a video, else next    |
 | Viewer | Wheel, drag, double-click | Zoom and pan                       |
@@ -65,7 +67,8 @@ Prefer not to install the build packages on your system? See
 
 - Supported image formats depend on the installed Qt plugins. `kimageformats`
   adds AVIF, HEIF, JPEG XL, RAW and others.
-- Thumbnails are cached in `~/.cache/kachel` and can be deleted any time.
+- Thumbnails are cached in `~/.cache/kachel` (up to 250 MB) and can be
+  deleted any time.
 - Tests: configure with `-DBUILD_TESTING=ON`, then run `ctest --test-dir build`.
 
 ## License

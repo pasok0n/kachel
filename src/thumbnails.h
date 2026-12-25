@@ -27,6 +27,10 @@ QString address(const MediaItem &item, int box);
 QString cacheFile(const MediaItem &item, int box);
 bool store(const QImage &image, const QString &file);
 
+inline constexpr qint64 CacheLimit = 250'000'000; // bytes
+// Deletes the thumbnails that haven't been used for the longest time.
+void pruneCache(qint64 limit = CacheLimit);
+
 }
 
 // Serves image://thumb/... from a disk cache, creating thumbnails on demand.

@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include <QFileSystemWatcher>
 #include <QFuture>
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -28,6 +30,9 @@ struct MediaItem {
 
 // Finds the media below one folder, newest first. Works in the background and
 // hands items over in batches so the first screen appears right away.
+//
+// Afterwards it watches the folders. Changes found that way wait as an update
+// until acceptUpdates is set, because adding pictures moves all others around.
 class MediaLibrary : public QObject
 {
     Q_OBJECT
@@ -37,6 +42,9 @@ class MediaLibrary : public QObject
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     // Set while the user scrolls: work that would make it stutter has to wait.
     Q_PROPERTY(bool holdWork READ holdWork WRITE setHoldWork NOTIFY holdWorkChanged)
+    Q_PROPERTY(bool acceptUpdates READ acceptUpdates WRITE setAcceptUpdates NOTIFY acceptUpdatesChanged)
+    // New items in the waiting update.
+    Q_PROPERTY(int pendingCount READ pendingCount NOTIFY pendingCountChanged)
     Q_PROPERTY(bool scanning READ isScanning NOTIFY scanningChanged)
 
 public:
@@ -50,7 +58,13 @@ public:
     bool isScanning() const { return m_scanning; }
     const QList<MediaItem> &items() const { return m_items; }
 
+    bool acceptUpdates() const { return m_acceptUpdates; }
+    void setAcceptUpdates(bool accept);
+    int pendingCount() const { return m_pendingCount; }
+
+    // Looks for changes and shows them without waiting for acceptUpdates.
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void applyUpdate();
     Q_INVOKABLE QVariantMap get(int index) const;
 
     // Video dimensions are only known once a frame has been decoded.
@@ -61,12 +75,20 @@ signals:
     void scanningChanged();
     void holdWorkChanged();
     void itemsAppended();
-    void itemsReset();
+    // Has the new index of every previous item, or -1 if it is gone.
+    void itemsReplaced(const QList<int> &newIndexes);
+    void acceptUpdatesChanged();
+    void pendingCountChanged();
     void aspectChanged();
 
 private:
-    void scan(int generation, bool stream);
-    void addBatch(const QList<MediaItem> &batch, bool replace);
+    void startScan();
+    void scan(int generation, bool stream, const QList<MediaItem> &known);
+    void addBatch(const QList<MediaItem> &batch);
+    void offerUpdate(const QList<MediaItem> &items);
+    void finishScan(bool unsettled);
+    void watch(const QStringList &folders);
+    void setPendingCount(int count);
     void setScanning(bool scanning);
 
     const QString m_folder;
@@ -74,6 +96,14 @@ private:
     QHash<QString, int> m_indexByPath;
     QFuture<void> m_scan;
     std::atomic_int m_generation = 0;
+    QFileSystemWatcher m_watcher;
+    QTimer m_rescanTimer;
+    QList<MediaItem> m_update;
+    bool m_hasUpdate = false;
+    int m_pendingCount = 0;
+    bool m_acceptUpdates = false;
+    bool m_applyNext = false;  // refresh() was called
+    bool m_scanAgain = false;  // something changed during the scan
     bool m_scanning = false;
     bool m_holdWork = false;
 };

@@ -11,6 +11,7 @@
 #include <QtConcurrent>
 
 #include <algorithm>
+#include <utility>
 
 QString MediaItem::name() const
 {
@@ -81,6 +82,14 @@ MediaLibrary::MediaLibrary(const QString &folder, QObject *parent)
     : QObject(parent)
     , m_folder(folder)
 {
+    // Files tend to arrive in groups, so wait for a quiet moment.
+    m_rescanTimer.setSingleShot(true);
+    m_rescanTimer.setInterval(1000);
+    connect(&m_rescanTimer, &QTimer::timeout, this, &MediaLibrary::startScan);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
+        if (!m_rescanTimer.isActive())
+            m_rescanTimer.start();
+    });
 }
 
 MediaLibrary::~MediaLibrary()
@@ -91,23 +100,52 @@ MediaLibrary::~MediaLibrary()
 
 void MediaLibrary::refresh()
 {
-    const int generation = ++m_generation;
-    m_scan.waitForFinished();
-    setScanning(true);
-    // Fill an empty wall progressively, but swap an existing one in a single step.
-    const bool stream = m_items.isEmpty();
-    m_scan = QtConcurrent::run([this, generation, stream] { scan(generation, stream); });
+    m_applyNext = true;
+    startScan();
 }
 
-void MediaLibrary::scan(int generation, bool stream)
+void MediaLibrary::startScan()
 {
+    if (m_scanning) {
+        m_scanAgain = true;
+        return;
+    }
+    m_scanAgain = false;
+    setScanning(true);
+    const int generation = ++m_generation;
+    // Fill an empty wall progressively, but update an existing one in a single step.
+    const bool stream = m_items.isEmpty();
+    m_scan = QtConcurrent::run([this, generation, stream, known = m_items] { scan(generation, stream, known); });
+}
+
+void MediaLibrary::scan(int generation, bool stream, const QList<MediaItem> &known)
+{
+    QHash<QString, MediaItem> knownByPath;
+    for (const MediaItem &item : known)
+        knownByPath.insert(item.path, item);
+
+    const auto post = [&](auto function) {
+        QMetaObject::invokeMethod(this, [this, generation, function] {
+            if (m_generation == generation)
+                function();
+        }, Qt::QueuedConnection);
+    };
+
     QList<MediaItem> found;
-    QDirIterator it(m_folder, QDir::Files | QDir::Readable,
+    QStringList folders = {m_folder};
+    // Copying takes a while, so look again if a file was written just now.
+    const qint64 recently = QDateTime::currentMSecsSinceEpoch() - 3000;
+    bool unsettled = false;
+    QDirIterator it(m_folder, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable,
                     QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
     while (it.hasNext()) {
         if (m_generation != generation)
             return;
         const QFileInfo info = it.nextFileInfo();
+        if (info.isDir()) {
+            folders.append(info.absoluteFilePath());
+            continue;
+        }
         const QString suffix = info.suffix().toLower();
         MediaItem item;
         if (videoSuffixes().contains(suffix))
@@ -116,56 +154,132 @@ void MediaLibrary::scan(int generation, bool stream)
             continue;
         item.path = info.absoluteFilePath();
         item.modified = info.lastModified().toMSecsSinceEpoch();
+        unsettled |= item.modified > recently;
         found.append(item);
     }
     std::sort(found.begin(), found.end(), [](const MediaItem &a, const MediaItem &b) {
         return a.modified != b.modified ? a.modified > b.modified : a.path < b.path;
     });
+    post([this, folders] { watch(folders); });
 
-    const auto hand = [&](const QList<MediaItem> &batch, bool replace) {
-        QMetaObject::invokeMethod(this, [this, generation, batch, replace] {
-            if (m_generation == generation)
-                addBatch(batch, replace);
-        }, Qt::QueuedConnection);
+    const auto inspectNew = [&](MediaItem &item) {
+        const auto known = knownByPath.constFind(item.path);
+        if (known != knownByPath.constEnd() && known->modified == item.modified)
+            item = *known;
+        else
+            inspect(item);
     };
-
     QList<MediaItem> complete;
     qsizetype batchSize = 100;
     for (qsizetype start = 0; start < found.size(); start += batchSize, batchSize = 500) {
         if (m_generation != generation)
             return;
         QList<MediaItem> batch = found.mid(start, batchSize);
-        QtConcurrent::blockingMap(batch, inspect);
+        QtConcurrent::blockingMap(batch, inspectNew);
         batch.removeIf([](const MediaItem &item) { return item.aspect <= 0; });
         if (stream)
-            hand(batch, false);
+            post([this, batch] { addBatch(batch); });
         else
             complete += batch;
     }
     if (!stream)
-        hand(complete, true);
-
-    QMetaObject::invokeMethod(this, [this, generation] {
-        if (m_generation == generation)
-            setScanning(false);
-    }, Qt::QueuedConnection);
+        post([this, complete] { offerUpdate(complete); });
+    post([this, unsettled] { finishScan(unsettled); });
 }
 
-void MediaLibrary::addBatch(const QList<MediaItem> &batch, bool replace)
+void MediaLibrary::watch(const QStringList &folders)
 {
-    if (replace) {
-        m_items.clear();
-        m_indexByPath.clear();
+    const QStringList watched = m_watcher.directories();
+    const QSet<QString> known(watched.begin(), watched.end());
+    QStringList added;
+    for (const QString &folder : folders) {
+        if (!known.contains(folder))
+            added.append(folder);
     }
+    if (added.isEmpty())
+        return;
+    const QStringList failed = m_watcher.addPaths(added);
+    // Something may have changed before the watching started.
+    if (failed.size() < added.size())
+        m_rescanTimer.start();
+}
+
+void MediaLibrary::finishScan(bool unsettled)
+{
+    setScanning(false);
+    if (m_scanAgain) {
+        startScan();
+        return;
+    }
+    m_applyNext = false;
+    if (unsettled)
+        m_rescanTimer.start();
+}
+
+void MediaLibrary::addBatch(const QList<MediaItem> &batch)
+{
     for (const MediaItem &item : batch) {
         m_indexByPath.insert(item.path, int(m_items.size()));
         m_items.append(item);
     }
     emit countChanged();
-    if (replace)
-        emit itemsReset();
-    else
-        emit itemsAppended();
+    emit itemsAppended();
+}
+
+void MediaLibrary::offerUpdate(const QList<MediaItem> &items)
+{
+    const bool same = std::equal(items.begin(), items.end(), m_items.begin(), m_items.end(),
+        [](const MediaItem &a, const MediaItem &b) { return a.path == b.path && a.modified == b.modified; });
+    m_hasUpdate = !same;
+    m_update = same ? QList<MediaItem>() : items;
+    setPendingCount(int(std::count_if(m_update.cbegin(), m_update.cend(), [this](const MediaItem &item) {
+        return !m_indexByPath.contains(item.path);
+    })));
+    if (m_acceptUpdates || m_applyNext)
+        applyUpdate();
+}
+
+void MediaLibrary::applyUpdate()
+{
+    if (!m_hasUpdate)
+        return;
+    m_hasUpdate = false;
+    const QList<MediaItem> previous = std::exchange(m_items, std::exchange(m_update, {}));
+    const QHash<QString, int> previousIndexes = std::exchange(m_indexByPath, {});
+
+    QList<int> newIndexes(previous.size(), -1);
+    for (int i = 0; i < m_items.size(); ++i) {
+        MediaItem &item = m_items[i];
+        m_indexByPath.insert(item.path, i);
+        const int old = previousIndexes.value(item.path, -1);
+        if (old < 0)
+            continue;
+        newIndexes[old] = i;
+        // A video's real shape may have become known in the meantime.
+        if (previous[old].modified == item.modified)
+            item.aspect = previous[old].aspect;
+    }
+    setPendingCount(0);
+    emit countChanged();
+    emit itemsReplaced(newIndexes);
+}
+
+void MediaLibrary::setAcceptUpdates(bool accept)
+{
+    if (m_acceptUpdates == accept)
+        return;
+    m_acceptUpdates = accept;
+    emit acceptUpdatesChanged();
+    if (accept)
+        applyUpdate();
+}
+
+void MediaLibrary::setPendingCount(int count)
+{
+    if (m_pendingCount == count)
+        return;
+    m_pendingCount = count;
+    emit pendingCountChanged();
 }
 
 void MediaLibrary::setScanning(bool scanning)

@@ -55,6 +55,84 @@ ApplicationWindow {
         onActivated: Qt.quit()
     }
 
+    Binding {
+        target: window.library
+        property: "acceptUpdates"
+        value: wall.contentY < 1 && !wall.scrolling && !viewer.open
+    }
+
+    // New pictures wait here, because adding them would move everything in view.
+    Rectangle {
+        id: news
+
+        property bool dismissed: false
+        readonly property int count: window.library.pendingCount
+        readonly property bool open: count > 0 && !dismissed && !viewer.open
+
+        onCountChanged: dismissed = false
+
+        anchors.horizontalCenter: parent.horizontalCenter
+        // Always clear of the area that opens the toolbar, so it never moves
+        // away from the cursor.
+        y: open ? barArea.height + 8 : -height
+        visible: y > -height
+        z: 1
+        width: newsRow.implicitWidth
+        height: 40
+        radius: height / 2
+        color: newsMouse.containsMouse ? Qt.lighter(palette.highlight, 1.1) : palette.highlight
+        Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+        Accessible.role: Accessible.Button
+        Accessible.name: newsText.text
+        Accessible.onPressAction: showNews()
+
+        function showNews() {
+            wall.cancelFlick()
+            wall.contentY = 0
+            window.library.applyUpdate()
+        }
+
+        MouseArea {
+            id: newsMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: news.showNews()
+        }
+
+        Row {
+            id: newsRow
+            height: parent.height
+            leftPadding: 18
+            rightPadding: 6
+            spacing: 10
+
+            Text {
+                id: newsText
+                // Keeps the last number while sliding away.
+                property int shown: 0
+                Binding on shown {
+                    when: news.count > 0
+                    value: news.count
+                    restoreMode: Binding.RestoreNone
+                }
+                anchors.verticalCenter: parent.verticalCenter
+                text: (shown === 1 ? qsTr("1 new item added") : qsTr("%1 new items added").arg(shown))
+                      + "  ·  " + qsTr("Go to top")
+                color: palette.highlightedText
+                font.bold: true
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 28
+                height: 28
+                icon: "../icons/close.svg"
+                label: qsTr("Dismiss")
+                onClicked: news.dismissed = true
+            }
+        }
+    }
+
     // The toolbar hides above the window until the cursor reaches the top edge.
     Item {
         id: barArea
