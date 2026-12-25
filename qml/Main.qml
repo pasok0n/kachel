@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import QtCore
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Gallery
+
+ApplicationWindow {
+    id: window
+
+    required property MediaLibrary library
+    property int visibilityBefore: Window.Windowed
+    // The tile whose video plays inside the wall. Null again once it is gone.
+    property Tile playingTile: null
+    // Loudness is perceived roughly logarithmically; squaring makes the slider feel even.
+    readonly property real videoVolume: volumeSlider.value * volumeSlider.value
+
+    function toggleFullScreen() {
+        if (visibility === Window.FullScreen) {
+            visibility = visibilityBefore
+        } else {
+            visibilityBefore = visibility
+            visibility = Window.FullScreen
+        }
+    }
+
+    function scrollTo(y) {
+        wall.contentY = Math.max(0, Math.min(wall.contentHeight - wall.height, y))
+    }
+
+    width: 1200
+    height: 800
+    minimumWidth: 480
+    minimumHeight: 320
+    visible: true
+    title: viewer.open ? viewer.media.name : library.folder
+    color: palette.base
+
+    Settings {
+        property alias mode: wallModel.mode
+        property alias tileSize: sizeSlider.value
+        property alias volume: volumeSlider.value
+        property alias windowWidth: window.width
+        property alias windowHeight: window.height
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Refresh]
+        enabled: !viewer.open
+        onActivated: window.library.refresh()
+    }
+    Shortcut {
+        sequences: [StandardKey.Quit]
+        onActivated: Qt.quit()
+    }
+
+    // The toolbar hides above the window until the cursor reaches the top edge.
+    Item {
+        id: barArea
+
+        readonly property bool open: barHover.hovered || introduction.running
+                                     || sizeSlider.pressed || volumeSlider.pressed
+
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: bar.height
+        z: 1
+        visible: !viewer.open
+
+        HoverHandler { id: barHover }
+
+        // Show it briefly at startup, so people know it is there.
+        Timer {
+            id: introduction
+            interval: 2500
+            running: true
+        }
+
+        ToolBar {
+            id: bar
+            width: parent.width
+            y: barArea.open ? 0 : -height
+            visible: y > -height
+            Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+            RowLayout {
+                anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                spacing: 8
+
+                ButtonGroup { id: modes }
+                ToolButton {
+                    text: qsTr("Masonry")
+                    checkable: true
+                    checked: wallModel.mode === WallModel.Masonry
+                    ButtonGroup.group: modes
+                    focusPolicy: Qt.NoFocus
+                    onClicked: wallModel.mode = WallModel.Masonry
+                }
+                ToolButton {
+                    text: qsTr("Justified")
+                    checkable: true
+                    checked: wallModel.mode === WallModel.Justified
+                    ButtonGroup.group: modes
+                    focusPolicy: Qt.NoFocus
+                    onClicked: wallModel.mode = WallModel.Justified
+                }
+
+                Item { Layout.fillWidth: true }
+
+                BusyIndicator {
+                    running: window.library.scanning
+                    visible: running
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                }
+                Label {
+                    visible: window.width > 640
+                    text: qsTr("%n item(s)", "", window.library.count)
+                }
+                Label {
+                    text: qsTr("Size")
+                    Layout.leftMargin: 12
+                }
+                Slider {
+                    id: sizeSlider
+                    Layout.preferredWidth: window.width > 640 ? 150 : 90
+                    focusPolicy: Qt.NoFocus
+                    from: 120
+                    to: 520
+                    value: 260
+                }
+                Label {
+                    text: qsTr("Volume")
+                    Layout.leftMargin: 12
+                }
+                Slider {
+                    id: volumeSlider
+                    Layout.preferredWidth: window.width > 640 ? 120 : 80
+                    focusPolicy: Qt.NoFocus
+                    value: 1
+                }
+            }
+        }
+    }
+
+    Flickable {
+        id: wall
+
+        anchors { left: parent.left; right: scrollBar.left; top: parent.top; bottom: parent.bottom }
+        contentWidth: width
+        contentHeight: wallModel.contentHeight
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        focus: true
+        ScrollBar.vertical: scrollBar
+
+        // Not simply scrollPause.running: restart() turns that off for a moment.
+        property bool scrolling: false
+        onScrollingChanged: window.library.holdWork = scrolling
+        onContentYChanged: {
+            scrolling = true
+            scrollPause.restart()
+        }
+
+        Timer {
+            id: scrollPause
+            interval: 200
+            onTriggered: wall.scrolling = false
+        }
+
+        Keys.onPressed: event => {
+            event.accepted = true
+            switch (event.key) {
+            case Qt.Key_Down: window.scrollTo(contentY + 120); break
+            case Qt.Key_Up: window.scrollTo(contentY - 120); break
+            case Qt.Key_Space:
+            case Qt.Key_PageDown: window.scrollTo(contentY + height * 0.9); break
+            case Qt.Key_PageUp: window.scrollTo(contentY - height * 0.9); break
+            case Qt.Key_Home: window.scrollTo(0); break
+            case Qt.Key_End: window.scrollTo(contentHeight); break
+            case Qt.Key_F11: window.toggleFullScreen(); break
+            default: event.accepted = false
+            }
+        }
+
+        Repeater {
+            model: WallModel {
+                id: wallModel
+                library: window.library
+                width: wall.width
+                tileSize: sizeSlider.value
+                pixelRatio: window.Screen.devicePixelRatio
+                viewportY: wall.contentY
+                viewportHeight: wall.height
+                onScrollRequested: y => wall.contentY = y
+            }
+
+            Tile {
+                live: !viewer.open && window.visibility !== Window.Minimized
+                      && y < wall.contentY + wall.height && y + height > wall.contentY
+                scrolling: wall.scrolling
+                volume: window.videoVolume
+                playingInline: window.playingTile === this
+                onActivated: viewer.show(mediaIndex)
+                onPlayRequested: window.playingTile = this
+                onPlaybackFinished: window.playingTile = null
+                // Scrolled out of view, or the viewer was opened.
+                onLiveChanged: {
+                    if (!live && playingInline)
+                        window.playingTile = null
+                }
+            }
+        }
+    }
+
+    ScrollBar {
+        id: scrollBar
+        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+        policy: ScrollBar.AlwaysOn
+        visible: wall.contentHeight > wall.height
+    }
+
+    Label {
+        anchors.centerIn: parent
+        visible: !window.library.scanning && window.library.count === 0
+        text: qsTr("No images or videos in %1").arg(window.library.folder)
+        textFormat: Text.PlainText
+        opacity: 0.7
+    }
+
+    Viewer {
+        id: viewer
+        anchors.fill: parent
+        library: window.library
+        volume: window.videoVolume
+        volumeLevel: volumeSlider.value
+        onVolumeLevelMoved: level => volumeSlider.value = level
+        z: 2
+
+        onFullScreenToggled: window.toggleFullScreen()
+        onIndexChanged: {
+            // Follow along, so closing returns to the picture just viewed.
+            if (index < 0) {
+                wall.forceActiveFocus()
+                return
+            }
+            const tile = wallModel.tileRect(index)
+            if (tile.y < wall.contentY || tile.y + tile.height > wall.contentY + wall.height)
+                window.scrollTo(tile.y + tile.height / 2 - wall.height / 2)
+        }
+    }
+}

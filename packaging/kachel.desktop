@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Kachel
+GenericName=Image Gallery
+GenericName[de]=Bildergalerie
+Comment=Browse pictures and videos as a wall
+Comment[de]=Bilder und Videos als Wand durchstöbern
+Exec=kachel %f
+Icon=kachel
+Terminal=false
+Categories=Qt;Graphics;Viewer;
+MimeType=inode/directory;
+Keywords=photos;pictures;videos;gif;masonry;
+StartupWMClass=kachel
