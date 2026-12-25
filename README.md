@@ -8,6 +8,8 @@ including subfolders, as a masonry or justified wall. Newest files come first.
   double-click to open it large. Nothing plays until you press play.
 - New files show up by themselves. If they are out of view, a message offers to
   take you there instead of moving the pictures you are looking at.
+- Hidden files and folders are left out unless you tick "Hidden files" in the
+  toolbar. Trash and thumbnail folders and `.cache` are always left out.
 - The toolbar with layout, tile size and video volume slides in when the cursor
   reaches the top edge.
 - If `~/Pictures` doesn't exist, the localized folder (such as `~/Bilder`) is used.
@@ -57,6 +59,7 @@ Prefer not to install the build packages on your system? See
 |--------|--------------------------|-------------------------------------|
 | Wall   | Arrows, Page Up/Down, Home/End | Scroll                        |
 | Wall   | F5                       | Check for changes now                |
+| Wall   | Ctrl+H                   | Show or hide hidden files           |
 | Viewer | Left / Right             | Previous / next                     |
 | Viewer | Space                    | Play or pause a video, else next    |
 | Viewer | Wheel, drag, double-click | Zoom and pan                       |

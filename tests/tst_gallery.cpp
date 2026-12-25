@@ -101,6 +101,56 @@ private slots:
         QDir(folder).removeRecursively();
     }
 
+    void hiddenFiles()
+    {
+        QTemporaryDir dir;
+        // The shown folder may be a hidden one itself.
+        const QString root = dir.filePath(".root");
+        QImage image(40, 30, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        for (const char *name : {"a.png", ".b.png", ".secret/c.png", ".secret/deep/d.png", "sub/.e.png",
+                                 "._a.png", ".Trash-1000/files/x.png", ".thumbnails/x.png", ".cache/x.png"}) {
+            const QString path = root + "/" + name;
+            QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+            QVERIFY(image.save(path));
+        }
+
+        MediaLibrary library(root);
+        library.refresh();
+        QTRY_VERIFY(!library.isScanning());
+        QCOMPARE(library.count(), 1);
+
+        library.setShowHidden(true);
+        QTRY_COMPARE(library.count(), 5);
+        QCOMPARE(library.newCount(), 0); // they were there before
+        QTRY_VERIFY(!library.isScanning());
+
+        library.setShowHidden(false);
+        QTRY_COMPARE(library.count(), 1);
+
+        // Changing it during a scan counts as well.
+        library.setShowHidden(true);
+        library.setShowHidden(false);
+        library.setShowHidden(true);
+        QTRY_COMPARE(library.count(), 5);
+        QTRY_VERIFY(!library.isScanning());
+        QCOMPARE(library.count(), 5);
+        QCOMPARE(library.newCount(), 0);
+
+        // Set before the first scan, as at startup.
+        MediaLibrary second(root);
+        second.setShowHidden(true);
+        QVERIFY(!second.isScanning());
+        second.refresh();
+        QTRY_COMPARE(second.count(), 5);
+
+        // A new file in a hidden folder is news.
+        QTRY_VERIFY(!library.isScanning());
+        QTest::qWait(4500);
+        QVERIFY(image.save(root + "/.secret/new.png"));
+        QTRY_COMPARE_WITH_TIMEOUT(library.newCount(), 1, 10000);
+    }
+
     void libraryAndWall()
     {
         QTemporaryDir dir;

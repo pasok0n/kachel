@@ -44,6 +44,8 @@ class MediaLibrary : public QObject
     // Set while the user scrolls: work that would make it stutter has to wait.
     Q_PROPERTY(bool holdWork READ holdWork WRITE setHoldWork NOTIFY holdWorkChanged)
     Q_PROPERTY(bool acceptUpdates READ acceptUpdates WRITE setAcceptUpdates NOTIFY acceptUpdatesChanged)
+    // Whether files and folders starting with a dot are included.
+    Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
     // New items the user hasn't seen: those in the waiting update, and those
     // already in the wall that haven't been in view.
     Q_PROPERTY(int newCount READ newCount NOTIFY newsChanged)
@@ -64,6 +66,8 @@ public:
 
     bool acceptUpdates() const { return m_acceptUpdates; }
     void setAcceptUpdates(bool accept);
+    bool showHidden() const { return m_showHidden; }
+    void setShowHidden(bool show);
     int pendingCount() const { return int(m_pending.size()); }
     int newCount() const { return int(m_pending.size() + m_unseen.size()); }
     int firstNew() const { return m_firstNew; }
@@ -88,6 +92,7 @@ signals:
     // Has the new index of every previous item, or -1 if it is gone.
     void itemsReplaced(const QList<int> &newIndexes);
     void acceptUpdatesChanged();
+    void showHiddenChanged();
     void newsChanged();
     // After everybody has handled itemsReplaced().
     void updateApplied();
@@ -95,13 +100,15 @@ signals:
 
 private:
     void startScan();
-    void scan(int generation, bool stream, const QList<MediaItem> &known);
+    void scan(int generation, bool stream, bool hidden, const QList<MediaItem> &known);
     void addBatch(const QList<MediaItem> &batch);
     void offerUpdate(const QList<MediaItem> &items);
     void finishScan(bool unsettled);
     void watch(const QStringList &folders);
     void updateNews();
     void setScanning(bool scanning);
+    bool isHidden(const QString &path) const;
+    bool isJunk(const QString &path) const;
 
     const QString m_folder;
     QList<MediaItem> m_items;
@@ -118,6 +125,8 @@ private:
     int m_firstNew = -1;
     bool m_acceptUpdates = false;
     bool m_applyNext = false;  // refresh() was called
+    bool m_showHidden = false;
+    bool m_revealing = false;  // showHidden was just turned on
     bool m_scanAgain = false;  // something changed during the scan
     bool m_scanning = false;
     bool m_holdWork = false;

@@ -32,13 +32,15 @@ ApplicationWindow {
 
     width: 1200
     height: 800
-    minimumWidth: 480
+    minimumWidth: 560
     minimumHeight: 320
     visible: true
     title: viewer.open ? viewer.media.name : library.folder
     color: palette.base
 
     Settings {
+        id: settings
+        property bool showHidden: false
         property alias mode: wallModel.mode
         property alias tileSize: sizeSlider.value
         property alias volume: volumeSlider.value
@@ -52,8 +54,19 @@ ApplicationWindow {
         onActivated: window.library.refresh()
     }
     Shortcut {
+        sequence: "Ctrl+H"
+        enabled: !viewer.open
+        onActivated: settings.showHidden = !settings.showHidden
+    }
+    Shortcut {
         sequences: [StandardKey.Quit]
         onActivated: Qt.quit()
+    }
+
+    Binding {
+        target: window.library
+        property: "showHidden"
+        value: settings.showHidden
     }
 
     Binding {
@@ -221,6 +234,12 @@ ApplicationWindow {
                     focusPolicy: Qt.NoFocus
                     onClicked: wallModel.mode = WallModel.Justified
                 }
+                CheckBox {
+                    text: window.width > 760 ? qsTr("Hidden files") : qsTr("Hidden")
+                    checked: settings.showHidden
+                    focusPolicy: Qt.NoFocus
+                    onToggled: settings.showHidden = checked
+                }
 
                 Item { Layout.fillWidth: true }
 
@@ -231,7 +250,7 @@ ApplicationWindow {
                     Layout.preferredHeight: 22
                 }
                 Label {
-                    visible: window.width > 640
+                    visible: window.width > 760
                     text: qsTr("%n item(s)", "", window.library.count)
                 }
                 Label {
@@ -240,7 +259,9 @@ ApplicationWindow {
                 }
                 Slider {
                     id: sizeSlider
-                    Layout.preferredWidth: window.width > 640 ? 150 : 90
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 40
+                    Layout.maximumWidth: 150
                     focusPolicy: Qt.NoFocus
                     from: 120
                     to: 520
@@ -252,7 +273,9 @@ ApplicationWindow {
                 }
                 Slider {
                     id: volumeSlider
-                    Layout.preferredWidth: window.width > 640 ? 120 : 80
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 40
+                    Layout.maximumWidth: 120
                     focusPolicy: Qt.NoFocus
                     value: 1
                 }

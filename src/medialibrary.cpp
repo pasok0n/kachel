@@ -104,6 +104,37 @@ void MediaLibrary::refresh()
     startScan();
 }
 
+void MediaLibrary::setShowHidden(bool show)
+{
+    if (m_showHidden == show)
+        return;
+    m_showHidden = show;
+    emit showHiddenChanged();
+    // Before the first scan there is nothing to update.
+    if (m_generation == 0)
+        return;
+    m_revealing = show;
+    refresh();
+}
+
+// Only looks below the folder, which may be a hidden one itself.
+bool MediaLibrary::isHidden(const QString &path) const
+{
+    return path.indexOf(QLatin1String("/."), m_folder == QLatin1String("/") ? 0 : m_folder.size()) >= 0;
+}
+
+// Hidden places with deleted files or small copies of other pictures.
+bool MediaLibrary::isJunk(const QString &path) const
+{
+    static const QSet<QString> folders = {".cache", ".Trash", ".Trashes", ".thumbnails", ".sh_thumbnails"};
+    const auto parts = QStringView(path).mid(m_folder.size()).split(u'/', Qt::SkipEmptyParts);
+    return std::any_of(parts.begin(), parts.end(), [](QStringView part) {
+        // "._name" holds what macOS knows about "name", not a picture.
+        return part.startsWith(u'.') && (part.startsWith(u"._") || part.startsWith(u".Trash-")
+                                         || folders.contains(part.toString()));
+    });
+}
+
 void MediaLibrary::startScan()
 {
     if (m_scanning) {
@@ -115,10 +146,12 @@ void MediaLibrary::startScan()
     const int generation = ++m_generation;
     // Fill an empty wall progressively, but update an existing one in a single step.
     const bool stream = m_items.isEmpty();
-    m_scan = QtConcurrent::run([this, generation, stream, known = m_items] { scan(generation, stream, known); });
+    m_scan = QtConcurrent::run([this, generation, stream, hidden = m_showHidden, known = m_items] {
+        scan(generation, stream, hidden, known);
+    });
 }
 
-void MediaLibrary::scan(int generation, bool stream, const QList<MediaItem> &known)
+void MediaLibrary::scan(int generation, bool stream, bool hidden, const QList<MediaItem> &known)
 {
     QHash<QString, MediaItem> knownByPath;
     for (const MediaItem &item : known)
@@ -136,12 +169,16 @@ void MediaLibrary::scan(int generation, bool stream, const QList<MediaItem> &kno
     // Copying takes a while, so look again if a file was written just now.
     const qint64 recently = QDateTime::currentMSecsSinceEpoch() - 3000;
     bool unsettled = false;
-    QDirIterator it(m_folder, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable,
+    QDir::Filters filters = QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable;
+    filters.setFlag(QDir::Hidden, hidden);
+    QDirIterator it(m_folder, filters,
                     QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
     while (it.hasNext()) {
         if (m_generation != generation)
             return;
         const QFileInfo info = it.nextFileInfo();
+        if (hidden && isJunk(info.absoluteFilePath()))
+            continue;
         if (info.isDir()) {
             folders.append(info.absoluteFilePath());
             continue;
@@ -212,6 +249,7 @@ void MediaLibrary::finishScan(bool unsettled)
         return;
     }
     m_applyNext = false;
+    m_revealing = false;
     if (unsettled)
         m_rescanTimer.start();
 }
@@ -234,7 +272,9 @@ void MediaLibrary::offerUpdate(const QList<MediaItem> &items)
     m_update = same ? QList<MediaItem>() : items;
     m_pending.clear();
     for (const MediaItem &item : std::as_const(m_update)) {
-        if (!m_indexByPath.contains(item.path) && !m_dismissed.contains(item.path))
+        // Files that were merely hidden until now are not news.
+        const bool revealed = m_revealing && isHidden(item.path);
+        if (!revealed && !m_indexByPath.contains(item.path) && !m_dismissed.contains(item.path))
             m_pending.insert(item.path);
     }
     updateNews();
