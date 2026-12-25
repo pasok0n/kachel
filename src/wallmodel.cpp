@@ -141,6 +141,16 @@ QRectF WallModel::tileRect(int mediaIndex) const
     return m_rects.value(mediaIndex);
 }
 
+QList<int> WallModel::itemsInView() const
+{
+    QList<int> items;
+    for (int i : m_slots) {
+        if (m_rects[i].bottom() > m_viewportY && m_rects[i].top() < m_viewportY + m_viewportHeight)
+            items.append(i);
+    }
+    return items;
+}
+
 void WallModel::reset()
 {
     beginResetModel();

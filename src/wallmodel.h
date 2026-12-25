@@ -54,6 +54,7 @@ public:
     void setViewportHeight(qreal height);
 
     Q_INVOKABLE QRectF tileRect(int mediaIndex) const;
+    Q_INVOKABLE QList<int> itemsInView() const;
 
 signals:
     void libraryChanged();

@@ -232,9 +232,12 @@ void MediaLibrary::offerUpdate(const QList<MediaItem> &items)
         [](const MediaItem &a, const MediaItem &b) { return a.path == b.path && a.modified == b.modified; });
     m_hasUpdate = !same;
     m_update = same ? QList<MediaItem>() : items;
-    setPendingCount(int(std::count_if(m_update.cbegin(), m_update.cend(), [this](const MediaItem &item) {
-        return !m_indexByPath.contains(item.path);
-    })));
+    m_pending.clear();
+    for (const MediaItem &item : std::as_const(m_update)) {
+        if (!m_indexByPath.contains(item.path) && !m_dismissed.contains(item.path))
+            m_pending.insert(item.path);
+    }
+    updateNews();
     if (m_acceptUpdates || m_applyNext)
         applyUpdate();
 }
@@ -259,9 +262,37 @@ void MediaLibrary::applyUpdate()
         if (previous[old].modified == item.modified)
             item.aspect = previous[old].aspect;
     }
-    setPendingCount(0);
+    m_unseen.removeIf([this](const QString &path) { return !m_indexByPath.contains(path); });
+    m_unseen.unite(std::exchange(m_pending, {}));
+    m_dismissed.clear();
     emit countChanged();
     emit itemsReplaced(newIndexes);
+    updateNews();
+    emit updateApplied();
+}
+
+QList<int> MediaLibrary::markSeen(int index)
+{
+    const auto isNew = [this](int i) { return i >= 0 && i < m_items.size() && m_unseen.contains(m_items[i].path); };
+    if (!isNew(index))
+        return {};
+    int first = index;
+    while (isNew(first - 1))
+        --first;
+    QList<int> seen;
+    for (int i = first; isNew(i); ++i)
+        seen.append(i);
+    for (int i : std::as_const(seen))
+        m_unseen.remove(m_items[i].path);
+    updateNews();
+    return seen;
+}
+
+void MediaLibrary::dismissNews()
+{
+    m_unseen.clear();
+    m_dismissed.unite(std::exchange(m_pending, {}));
+    updateNews();
 }
 
 void MediaLibrary::setAcceptUpdates(bool accept)
@@ -274,12 +305,18 @@ void MediaLibrary::setAcceptUpdates(bool accept)
         applyUpdate();
 }
 
-void MediaLibrary::setPendingCount(int count)
+void MediaLibrary::updateNews()
 {
-    if (m_pendingCount == count)
-        return;
-    m_pendingCount = count;
-    emit pendingCountChanged();
+    const auto firstOf = [](const QList<MediaItem> &items, const QSet<QString> &paths) {
+        if (paths.isEmpty())
+            return -1;
+        const auto it = std::find_if(items.begin(), items.end(), [&](const MediaItem &i) { return paths.contains(i.path); });
+        return it == items.end() ? -1 : int(it - items.begin());
+    };
+    const int pending = firstOf(m_update, m_pending);
+    const int unseen = firstOf(m_items, m_unseen);
+    m_firstNew = pending < 0 ? unseen : unseen < 0 ? pending : std::min(pending, unseen);
+    emit newsChanged();
 }
 
 void MediaLibrary::setScanning(bool scanning)

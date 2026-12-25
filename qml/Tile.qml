@@ -21,6 +21,7 @@ Rectangle {
     // Starting a GIF takes a moment, so that waits until scrolling pauses.
     property bool scrolling: false
     property real volume: 1
+    property bool highlighted: false
 
     // Whether this is the one video that plays inside the wall.
     property bool playingInline: false
@@ -126,6 +127,15 @@ Rectangle {
             color: "white"
             elide: Text.ElideMiddle
         }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "transparent"
+        border { width: 5; color: palette.highlight }
+        opacity: tile.highlighted ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 400 } }
     }
 
     MouseArea {

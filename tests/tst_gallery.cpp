@@ -183,6 +183,28 @@ private slots:
         QCOMPARE(library.pendingCount(), 0);
         QVERIFY(library.items()[0].path.endsWith("a.png") || library.items()[0].path.endsWith("b.png"));
 
+        // Both are new and next to each other, so they are seen together.
+        QCOMPARE(library.newCount(), 2);
+        QCOMPARE(library.firstNew(), 0);
+        QCOMPARE(library.markSeen(5), QList<int>());
+        QCOMPARE(library.markSeen(1), QList<int>({0, 1}));
+        QCOMPARE(library.newCount(), 0);
+
+        // A file with an old date ends up at the bottom.
+        QVERIFY(image.save(dir.filePath("later/old.tmp"), "PNG"));
+        {
+            QFile old(dir.filePath("later/old.tmp"));
+            QVERIFY(old.open(QIODevice::ReadWrite));
+            QVERIFY(old.setFileTime(QDateTime(QDate(2001, 1, 1), QTime()), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(QFile::rename(dir.filePath("later/old.tmp"), dir.filePath("later/old.png")));
+        QTRY_COMPARE_WITH_TIMEOUT(library.newCount(), 1, 10000);
+        QCOMPARE(library.firstNew(), library.count() - 1);
+        library.dismissNews();
+        QCOMPARE(library.newCount(), 0);
+        QVERIFY(QFile::remove(dir.filePath("later/old.png")));
+        QTRY_COMPARE_WITH_TIMEOUT(library.count(), count + 1, 10000);
+
         // In a folder that didn't exist at the start.
         QVERIFY(image.save(dir.filePath("later/c.png")));
         QTRY_COMPARE_WITH_TIMEOUT(library.count(), count + 2, 10000);

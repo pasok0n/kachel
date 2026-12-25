@@ -66,11 +66,19 @@ ApplicationWindow {
     Rectangle {
         id: news
 
-        property bool dismissed: false
-        readonly property int count: window.library.pendingCount
-        readonly property bool open: count > 0 && !dismissed && !viewer.open
+        readonly property int count: window.library.newCount
+        readonly property bool open: count > 0 && !viewer.open
+        property bool jumping: false
+        // Indexes of the items to point out after jumping to them.
+        property var highlighted: []
 
-        onCountChanged: dismissed = false
+        // Items count as seen once they are on screen.
+        function checkSeen() {
+            if (jumping || viewer.open || count === 0)
+                return
+            for (const index of wallModel.itemsInView())
+                window.library.markSeen(index)
+        }
 
         anchors.horizontalCenter: parent.horizontalCenter
         // Always clear of the area that opens the toolbar, so it never moves
@@ -89,10 +97,29 @@ ApplicationWindow {
         Accessible.onPressAction: showNews()
 
         function showNews() {
-            wheelGlide.stop()
-            wall.cancelFlick()
-            wall.contentY = 0
+            jumping = true
             window.library.applyUpdate()
+            const index = window.library.firstNew
+            const tile = wallModel.tileRect(index)
+            const atTop = tile.y < wall.height / 2
+            wall.cancelFlick()
+            window.scrollTo(atTop ? 0 : tile.y + tile.height / 2 - wall.height / 2)
+            highlighted = window.library.markSeen(index)
+            highlightTime.restart()
+            jumping = false
+            checkSeen()
+        }
+
+        Timer {
+            id: highlightTime
+            interval: 2500
+            onTriggered: news.highlighted = []
+        }
+
+        Connections {
+            target: window.library
+            function onItemsReplaced() { news.highlighted = [] }
+            function onUpdateApplied() { news.checkSeen() }
         }
 
         MouseArea {
@@ -113,14 +140,22 @@ ApplicationWindow {
                 id: newsText
                 // Keeps the last number while sliding away.
                 property int shown: 0
+                property bool atTop: true
                 Binding on shown {
                     when: news.count > 0
                     value: news.count
                     restoreMode: Binding.RestoreNone
                 }
+                Binding on atTop {
+                    when: news.count > 0
+                    // Mentions contentHeight to follow changes of the layout.
+                    value: wallModel.contentHeight >= 0
+                           && wallModel.tileRect(window.library.firstNew).y < wall.height / 2
+                    restoreMode: Binding.RestoreNone
+                }
                 anchors.verticalCenter: parent.verticalCenter
                 text: (shown === 1 ? qsTr("1 new item added") : qsTr("%1 new items added").arg(shown))
-                      + "  ·  " + qsTr("Go to top")
+                      + "  ·  " + (atTop ? qsTr("Go to top") : qsTr("Show"))
                 color: palette.highlightedText
                 font.bold: true
             }
@@ -130,7 +165,7 @@ ApplicationWindow {
                 height: 28
                 icon: "../icons/close.svg"
                 label: qsTr("Dismiss")
-                onClicked: news.dismissed = true
+                onClicked: window.library.dismissNews()
             }
         }
     }
@@ -139,10 +174,12 @@ ApplicationWindow {
     Item {
         id: barArea
 
-        readonly property bool open: barHover.hovered || introduction.running
+        readonly property bool open: (barHover.hovered && !scrollBar.pressed)
+                                     || introduction.running
                                      || sizeSlider.pressed || volumeSlider.pressed
 
-        anchors { left: parent.left; right: parent.right; top: parent.top }
+        // Leaves the scroll bar free, so it can be grabbed at the very top.
+        anchors { left: parent.left; right: scrollBar.left; top: parent.top }
         height: bar.height
         z: 1
         visible: !viewer.open
@@ -236,7 +273,11 @@ ApplicationWindow {
 
         // Not simply scrollPause.running: restart() turns that off for a moment.
         property bool scrolling: false
-        onScrollingChanged: window.library.holdWork = scrolling
+        onScrollingChanged: {
+            window.library.holdWork = scrolling
+            if (!scrolling)
+                news.checkSeen()
+        }
         onContentYChanged: {
             scrolling = true
             scrollPause.restart()
@@ -324,6 +365,7 @@ ApplicationWindow {
                 live: !viewer.open && window.visibility !== Window.Minimized
                       && y < wall.contentY + wall.height && y + height > wall.contentY
                 scrolling: wall.scrolling
+                highlighted: news.highlighted.includes(mediaIndex)
                 volume: window.videoVolume
                 playingInline: window.playingTile === this
                 onActivated: viewer.show(mediaIndex)
@@ -368,6 +410,7 @@ ApplicationWindow {
             // Follow along, so closing returns to the picture just viewed.
             if (index < 0) {
                 wall.forceActiveFocus()
+                news.checkSeen()
                 return
             }
             const tile = wallModel.tileRect(index)

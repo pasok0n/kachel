@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
@@ -43,8 +44,11 @@ class MediaLibrary : public QObject
     // Set while the user scrolls: work that would make it stutter has to wait.
     Q_PROPERTY(bool holdWork READ holdWork WRITE setHoldWork NOTIFY holdWorkChanged)
     Q_PROPERTY(bool acceptUpdates READ acceptUpdates WRITE setAcceptUpdates NOTIFY acceptUpdatesChanged)
-    // New items in the waiting update.
-    Q_PROPERTY(int pendingCount READ pendingCount NOTIFY pendingCountChanged)
+    // New items the user hasn't seen: those in the waiting update, and those
+    // already in the wall that haven't been in view.
+    Q_PROPERTY(int newCount READ newCount NOTIFY newsChanged)
+    // Where the first of them is, or will be.
+    Q_PROPERTY(int firstNew READ firstNew NOTIFY newsChanged)
     Q_PROPERTY(bool scanning READ isScanning NOTIFY scanningChanged)
 
 public:
@@ -60,11 +64,17 @@ public:
 
     bool acceptUpdates() const { return m_acceptUpdates; }
     void setAcceptUpdates(bool accept);
-    int pendingCount() const { return m_pendingCount; }
+    int pendingCount() const { return int(m_pending.size()); }
+    int newCount() const { return int(m_pending.size() + m_unseen.size()); }
+    int firstNew() const { return m_firstNew; }
 
     // Looks for changes and shows them without waiting for acceptUpdates.
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void applyUpdate();
+    // Marks a new item as seen, together with the new ones directly before and
+    // after it. Returns the indexes of all of them.
+    Q_INVOKABLE QList<int> markSeen(int index);
+    Q_INVOKABLE void dismissNews();
     Q_INVOKABLE QVariantMap get(int index) const;
 
     // Video dimensions are only known once a frame has been decoded.
@@ -78,7 +88,9 @@ signals:
     // Has the new index of every previous item, or -1 if it is gone.
     void itemsReplaced(const QList<int> &newIndexes);
     void acceptUpdatesChanged();
-    void pendingCountChanged();
+    void newsChanged();
+    // After everybody has handled itemsReplaced().
+    void updateApplied();
     void aspectChanged();
 
 private:
@@ -88,7 +100,7 @@ private:
     void offerUpdate(const QList<MediaItem> &items);
     void finishScan(bool unsettled);
     void watch(const QStringList &folders);
-    void setPendingCount(int count);
+    void updateNews();
     void setScanning(bool scanning);
 
     const QString m_folder;
@@ -100,7 +112,10 @@ private:
     QTimer m_rescanTimer;
     QList<MediaItem> m_update;
     bool m_hasUpdate = false;
-    int m_pendingCount = 0;
+    QSet<QString> m_pending;   // new in m_update
+    QSet<QString> m_unseen;    // new in m_items
+    QSet<QString> m_dismissed; // in m_update, but not worth a message any more
+    int m_firstNew = -1;
     bool m_acceptUpdates = false;
     bool m_applyNext = false;  // refresh() was called
     bool m_scanAgain = false;  // something changed during the scan
