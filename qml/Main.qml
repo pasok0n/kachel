@@ -26,6 +26,7 @@ ApplicationWindow {
     }
 
     function scrollTo(y) {
+        wheelGlide.stop()
         wall.contentY = Math.max(0, Math.min(wall.contentHeight - wall.height, y))
     }
 
@@ -88,6 +89,7 @@ ApplicationWindow {
         Accessible.onPressAction: showNews()
 
         function showNews() {
+            wheelGlide.stop()
             wall.cancelFlick()
             wall.contentY = 0
             window.library.applyUpdate()
@@ -240,6 +242,41 @@ ApplicationWindow {
             scrollPause.restart()
         }
 
+        // Flickable treats the wheel like a finger flicking the page, which only
+        // feels right with the scroll events macOS sends. Elsewhere, a touchpad
+        // moves the wall directly and a wheel notch glides a fixed distance.
+        WheelHandler {
+            enabled: Qt.platform.os !== "osx"
+            target: null
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event => {
+                const end = Math.max(0, wall.contentHeight - wall.height)
+                const limit = y => Math.max(0, Math.min(end, y))
+                wall.cancelFlick()
+                if (event.pixelDelta.y !== 0) {
+                    wheelGlide.stop()
+                    wall.contentY = limit(wall.contentY - event.pixelDelta.y)
+                    return
+                }
+                const notch = 50 * Application.styleHints.wheelScrollLines
+                const from = wheelGlide.running ? wheelGlide.to : wall.contentY
+                const to = limit(from - event.angleDelta.y / 120 * notch)
+                wheelGlide.stop()
+                wheelGlide.from = wall.contentY
+                wheelGlide.to = to
+                wheelGlide.start()
+            }
+        }
+
+        NumberAnimation {
+            id: wheelGlide
+            target: wall
+            property: "contentY"
+            duration: 160
+            easing.type: Easing.OutCubic
+        }
+        onMovementStarted: wheelGlide.stop()
+
         Timer {
             id: scrollPause
             interval: 200
@@ -270,7 +307,10 @@ ApplicationWindow {
                 pixelRatio: window.Screen.devicePixelRatio
                 viewportY: wall.contentY
                 viewportHeight: wall.height
-                onScrollRequested: y => wall.contentY = y
+                onScrollRequested: y => {
+                    wheelGlide.stop()
+                    wall.contentY = y
+                }
             }
 
             Tile {
@@ -295,6 +335,7 @@ ApplicationWindow {
         id: scrollBar
         anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
         policy: ScrollBar.AlwaysOn
+        onPressedChanged: wheelGlide.stop()
         visible: wall.contentHeight > wall.height
     }
 
