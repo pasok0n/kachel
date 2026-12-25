@@ -44,6 +44,11 @@ Don't copy a `build` folder from another machine; it has to be created fresh.
 
 To show another folder: `kachel ~/Downloads`
 
+## Build with Distrobox
+
+Prefer not to install the build packages on your system? See
+[Build with Distrobox](docs/distrobox.md).
+
 ## Keys
 
 | Where  | Key                      | Action                              |
