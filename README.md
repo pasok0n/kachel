@@ -3,6 +3,8 @@
 Kachel (German for "tile") is a simple Qt 6 viewer for KDE Plasma that shows everything in `~/Pictures`,
 including subfolders, as a masonry or justified wall. Newest files come first.
 
+![Kachel showing a folder of photos as a masonry wall](docs/screenshot.webp)
+
 - GIFs and animated WebPs play in the wall while they are on screen.
 - Videos show a still frame. Click one to play or pause it in the wall, or
   double-click to open it large. Nothing plays until you press play.
